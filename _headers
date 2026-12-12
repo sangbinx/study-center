@@ -1,0 +1,11 @@
+# Cloudflare Pages 响应头配置（这个文件必须放在仓库根目录，名字就叫 _headers）
+# 目的：题库更新后不要被浏览器/CDN 缓存住旧版本
+/index.html
+  Cache-Control: no-cache, must-revalidate
+
+/
+  Cache-Control: no-cache, must-revalidate
+
+/*
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin

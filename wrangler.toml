@@ -1,0 +1,8 @@
+# Cloudflare Workers 静态站点配置（由 DSH 自动生成）
+# 作用：让 Workers Builds 的 'npx wrangler deploy' 把仓库根目录当作静态资源发布，
+# 而不是尝试找一个 Worker 入口脚本（本仓库没有，也不需要有）。
+name = "study-center"
+compatibility_date = "2026-11-01"
+
+[assets]
+directory = "."

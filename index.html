@@ -281,19 +281,24 @@ button{font-family:inherit; cursor:pointer; border-radius:999px; font-size:15px;
 .audiotabs{display:flex; gap:10px; justify-content:center; margin:6px 0 14px; flex-wrap:wrap}
 .audiotabs .atab{border:1px solid var(--line); background:#fff; border-radius:999px; padding:7px 20px; font-size:14px; color:var(--ink2); cursor:pointer}
 .audiotabs .atab.on{background:var(--accent); color:#fff; border-color:var(--accent)}
-.audiolist{display:grid; grid-template-columns:repeat(auto-fill,minmax(200px,1fr)); gap:10px; max-height:44vh; overflow:auto; padding:4px}
+.audiolist{display:grid; grid-template-columns:repeat(auto-fill,minmax(200px,1fr)); gap:10px; max-height:calc(100vh - 330px); min-height:170px; overflow:auto; padding:4px}
 .audiolist .atrack{display:flex; align-items:center; gap:10px; background:#fff; border:1px solid var(--line); border-radius:12px; padding:10px 12px; font-size:15px; cursor:pointer; text-align:left; font-family:inherit}
 .audiolist .atrack:hover{border-color:var(--accent)}
 .audiolist .atrack.on{border-color:var(--accent); box-shadow:0 0 0 2px var(--accent) inset}
 .audiolist .ti{width:22px; color:var(--ink2); font-size:12.5px; text-align:right}
 .audiolist .tn{flex:1}
 .audiolist .tp{color:var(--accent); font-size:12px}
-.audioplayer{margin-top:16px; background:#fff; border:1px solid var(--line); border-radius:16px; padding:12px 16px}
+.audioplayer{margin-top:16px; background:#fff; border:1px solid var(--line); border-radius:16px; padding:12px 16px; position:sticky; bottom:0; z-index:6; box-shadow:0 -6px 18px rgba(0,0,0,.06)}
 .aprow{display:flex; align-items:center; gap:14px; flex-wrap:wrap}
 .apnow{flex:1; font-size:15px; color:var(--ink)}
 .apbtns{display:flex; gap:8px}
 .apbar{height:5px; background:#ece3d4; border-radius:99px; margin-top:10px; overflow:hidden}
 .apbar i{display:block; height:100%; width:0; background:var(--accent); transition:width .2s}
+.apmodes{display:flex; align-items:center; gap:8px; margin-top:10px; flex-wrap:wrap}
+.aplabel{font-size:12.5px; color:var(--ink2)}
+.modebtn{font-size:13px; padding:6px 14px; border-radius:999px}
+.modebtn.on{background:var(--accent); border-color:var(--accent); color:#fff}
+.modebtn.on:hover{color:#fff}
 
 </style>
 </head>
@@ -399,8 +404,13 @@ button{font-family:inherit; cursor:pointer; border-radius:999px; font-size:15px;
         </div>
       </div>
       <div class="apbar"><i id="apBar"></i></div>
+      <div class="apmodes">
+        <span class="aplabel">播放方式</span>
+        <button class="ghost modebtn on" id="apSeq">依次播放</button>
+        <button class="ghost modebtn" id="apLoop">单曲循环</button>
+      </div>
     </div>
-    <p class="tip">点曲目即播放，播完自动下一首。<br>键盘/遥控器：<b>方向键</b>选曲目，<b>OK / 回车</b>播放或暂停，<b>← / →</b>换上一首/下一首，<b>ESC</b>返回。</p>
+    <p class="tip">点曲目即播放：<b>依次播放</b>＝一首播完自动下一首；<b>单曲循环</b>＝同一首反复听。<br>键盘/遥控器：<b>方向键</b>选曲目/按钮，<b>OK / 回车</b>确认，<b>← / →</b>换上一首/下一首，<b>ESC</b>返回。</p>
   </section>
 
 </div>
@@ -1160,10 +1170,20 @@ $("#setSfx").addEventListener("change", e => { settings.sfx = e.target.checked; 
 
 /* ---------- 听音频（Power Up 课文录音，音源：Cloudflare R2） ---------- */
 const R2_BASE = "https://pub-1f89bdd823e748d3b468bb1566f0c2a5.r2.dev/UP/";
-const AUD = { level: "pu2", folder: "2CD1", list: [], idx: -1, rate: 1 };
+const AUD = { level: "pu2", folder: "2CD1", list: [], idx: -1, rate: 1, mode: store.get("lc_aumode", "seq") };
 function audioUrl(folder, name){ return R2_BASE + encodeURIComponent(folder) + "/" + encodeURIComponent(name); }
 function trackLabel(name){ return String(name).replace(/\.mp3$/i, ""); }
 function markTrack(){ $$("#audioList .atrack").forEach((b, i) => b.classList.toggle("on", i === AUD.idx)); }
+/* 让焦点环跟着正在播放的那一首走（否则一直停在第一首上） */
+function focusTrack(i){
+  const btns = $$("#audioList .atrack");
+  if(!btns.length || i < 0) return;
+  focusList = btns.slice();
+  focusIdx = i;
+  clearKFocus();
+  const el = btns[i];
+  if(el){ el.classList.add("kfocus"); el.scrollIntoView({ block: "nearest" }); }
+}
 function openAudio(folder){
   const lv = state.level || (META[state.subject].levels || [])[0] || {};
   const bag = (DATA.audio && DATA.audio[lv.id]) || {};
@@ -1185,7 +1205,7 @@ function openAudio(folder){
   $("#apBar").style.width = "0%";
   $("#apPlay").textContent = "播放";
   showView("viewAudio");
-  setFocusables($$("#audioList .atrack"), true);
+  setFocusables([...$$("#audioList .atrack"), $("#apPrev"), $("#apPlay"), $("#apNext"), $("#apSpeed"), $("#apSeq"), $("#apLoop")], true);
 }
 function playTrack(i){
   if(!AUD.list.length) return;
@@ -1196,6 +1216,16 @@ function playTrack(i){
   el.play().catch(() => {});
   $("#apNow").textContent = AUD.folder + " · " + trackLabel(AUD.list[AUD.idx]);
   markTrack();
+  focusTrack(AUD.idx);
+}
+function setAudioMode(mode){
+  AUD.mode = mode === "loop" ? "loop" : "seq";
+  store.set("lc_aumode", AUD.mode);
+  const seq = $("#apSeq"), loop = $("#apLoop");
+  if(seq) seq.classList.toggle("on", AUD.mode === "seq");
+  if(loop) loop.classList.toggle("on", AUD.mode === "loop");
+  const hint = $("#apModeHint");
+  if(hint) hint.textContent = AUD.mode === "loop" ? "同一首反复播放" : "播完自动下一首";
 }
 function togglePlay(){
   const el = $("#aud");
@@ -1210,10 +1240,17 @@ function togglePlay(){
   el.addEventListener("timeupdate", () => {
     if(el.duration) $("#apBar").style.width = (el.currentTime / el.duration * 100) + "%";
   });
-  el.addEventListener("ended", () => playTrack(AUD.idx + 1));
+  el.addEventListener("ended", () => {
+    if(AUD.mode === "loop"){ el.currentTime = 0; el.play().catch(() => {}); return; }
+    playTrack(AUD.idx + 1);
+  });
   $("#apPlay").addEventListener("click", togglePlay);
   $("#apPrev").addEventListener("click", () => playTrack(AUD.idx - 1));
   $("#apNext").addEventListener("click", () => playTrack(AUD.idx + 1));
+  const seqBtn = $("#apSeq"), loopBtn = $("#apLoop");
+  if(seqBtn) seqBtn.addEventListener("click", () => { setAudioMode("seq"); if(AUD.idx < 0) playTrack(0); else { const el2 = $("#aud"); el2.currentTime = 0; el2.play().catch(() => {}); } });
+  if(loopBtn) loopBtn.addEventListener("click", () => { setAudioMode("loop"); if(AUD.idx < 0) playTrack(0); else { const el2 = $("#aud"); el2.currentTime = 0; el2.play().catch(() => {}); } });
+  if(typeof setAudioMode === "function") setAudioMode(AUD.mode);
   $("#apSpeed").addEventListener("click", () => {
     AUD.rate = AUD.rate === 1 ? 0.8 : AUD.rate === 0.8 ? 1.25 : 1;
     el.playbackRate = AUD.rate;

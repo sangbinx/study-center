@@ -111,16 +111,16 @@ button{font-family:inherit; cursor:pointer; border-radius:999px; font-size:15px;
 .ttsbtn{background:#fff; border:1px solid var(--line); color:var(--ink2); font-size:13px; padding:5px 12px; border-radius:999px; flex:none}
 .ttsbtn:hover{border-color:var(--accent); color:var(--accent)}
 .ttsbtn:active{background:var(--accent-soft)}
-.card{background:#fff; border:1px solid var(--line); border-radius:16px; padding:26px 30px; min-height:170px;
+.card{background:#fff; border:1px solid var(--line); border-radius:16px; padding:18px 26px; min-height:120px;
   display:flex; flex-direction:column; justify-content:center; box-shadow:0 8px 22px rgba(0,0,0,.05)}
-.qtag{color:var(--accent); font-size:14px; letter-spacing:1px; margin-bottom:10px; font-weight:700}
-.qtext{font-family:"KaiTi","STKaiti",serif; font-size:34px; line-height:1.55; color:var(--ink); white-space:pre-wrap}
-.qtext.long{font-size:22px; line-height:1.7; font-family:"Microsoft YaHei","PingFang SC",sans-serif}
-.options{margin:16px 0 8px; display:flex; flex-direction:column; gap:12px}
+.qtag{color:var(--accent); font-size:13px; letter-spacing:1px; margin-bottom:8px; font-weight:700}
+.qtext{font-family:"KaiTi","STKaiti",serif; font-size:32px; line-height:1.5; color:var(--ink); white-space:pre-wrap}
+.qtext.long{font-size:21px; line-height:1.65; font-family:"Microsoft YaHei","PingFang SC",sans-serif}
+.options{margin:12px 0 6px; display:flex; flex-direction:column; gap:10px}
 .opt{display:flex; align-items:center; gap:14px; background:#fff; border:1px solid var(--line); border-radius:14px;
-  padding:16px 20px; font-size:22px; text-align:left; color:var(--ink); box-shadow:0 4px 10px rgba(0,0,0,.03)}
-.opt .lab{width:34px;height:34px;border-radius:50%;border:2px solid var(--line); display:flex;align-items:center;justify-content:center;
-  font-size:16px; color:var(--ink2); flex:none; font-family:"Microsoft YaHei",sans-serif}
+  padding:13px 20px; font-size:21px; text-align:left; color:var(--ink); box-shadow:0 4px 10px rgba(0,0,0,.03)}
+.opt .lab{width:32px;height:32px;border-radius:50%;border:2px solid var(--line); display:flex;align-items:center;justify-content:center;
+  font-size:15px; color:var(--ink2); flex:none; font-family:"Microsoft YaHei",sans-serif}
 .opt:hover{border-color:var(--accent); background:#fffdf7}
 .opt.dim{opacity:.45}
 .opt.ok{border-color:var(--ok); background:#f0f8f2}
@@ -132,7 +132,29 @@ button{font-family:inherit; cursor:pointer; border-radius:999px; font-size:15px;
 .fbline .yes{color:var(--ok)}
 .fbline .no{color:var(--bad)}
 .fbexplain{color:var(--ink2); font-size:15px; line-height:1.75}
-.actions{display:flex; gap:12px; justify-content:center; margin-top:18px}
+.actions{display:flex; gap:12px; justify-content:center; margin-top:10px}
+
+/* 答题页压进一屏：内容多时只让选项区滚动，操作按钮永远可见（电脑 / 电视） */
+@media (min-width:761px){
+  body.in-quiz{overflow:hidden}
+  body.in-quiz #app{height:100vh; display:flex; flex-direction:column; padding:10px 26px 12px; max-width:none}
+  body.tv.in-quiz #app{height:calc(100vh / 1.22)}
+  body.in-quiz .topbar{margin-bottom:6px}
+  body.in-quiz #viewQuiz{flex:1; display:flex; flex-direction:column; min-height:0; gap:0}
+  body.in-quiz #viewQuiz .quizbar{flex:none; margin:0 0 8px}
+  body.in-quiz #viewQuiz .card{flex:1 1 auto; padding:12px 20px; min-height:0}
+  body.in-quiz #viewQuiz .qtag{margin-bottom:5px; font-size:12.5px}
+  body.in-quiz #viewQuiz .qtext{font-size:28px; line-height:1.45}
+  body.in-quiz #viewQuiz .qtext.long{font-size:18px; line-height:1.6}
+  body.in-quiz #viewQuiz .options{gap:7px; margin:7px 0 3px}
+  body.in-quiz #viewQuiz .opt{padding:10px 18px}
+  body.in-quiz #viewQuiz .feedback{padding:8px 15px; margin-top:4px}
+  body.in-quiz #viewQuiz .fbline{font-size:15px; margin-bottom:2px}
+  body.in-quiz #viewQuiz .fbexplain{font-size:13.5px; line-height:1.55}
+  body.in-quiz #viewQuiz .options{flex:0 1 auto; overflow:auto; min-height:0; padding-right:2px}
+  body.in-quiz #viewQuiz .feedback{flex:none; max-height:30vh; overflow:auto}
+  body.in-quiz #viewQuiz .actions{flex:none; margin-top:8px}
+}
 
 /* 成绩 */
 .scorecard{text-align:center; margin:10px 0 18px}
@@ -187,7 +209,8 @@ button{font-family:inherit; cursor:pointer; border-radius:999px; font-size:15px;
   .levelcard .lv-desc{font-size:13px}
   .levelcard .lv-meta{font-size:12.5px}
   /* 答题 */
-  .quizbar{font-size:12.5px; gap:8px; margin:4px 0 10px; flex-wrap:nowrap}
+  .quizbar{font-size:12.5px; gap:6px 8px; margin:4px 0 8px; flex-wrap:wrap}
+  .quizbar .progress{flex:1 1 100%; order:9; height:6px}
   .score b{font-size:15px}
   .ttsbtn{font-size:12px; padding:5px 9px; min-height:32px}
   .card{min-height:auto; padding:16px 15px; border-radius:14px}
@@ -239,6 +262,10 @@ button{font-family:inherit; cursor:pointer; border-radius:999px; font-size:15px;
   .card{min-height:auto; padding:12px 14px}
 }
 
+.keyprobe{display:flex; flex-wrap:wrap; align-items:center; gap:10px; justify-content:center; margin-top:18px}
+.keyprobe .kptip{color:var(--ink2); font-size:12.5px}
+.keyprobe #btnKeys{font-size:13px; padding:7px 14px}
+
 /* 遥控器/键盘焦点环：电视上看不出鼠标，这个环就是"光标" */
 .kfocus{
   outline:3px solid var(--accent) !important;
@@ -289,6 +316,8 @@ button{font-family:inherit; cursor:pointer; border-radius:999px; font-size:15px;
     </div>
     <div class="subjects" id="subjectGrid"></div>
     <p class="tip">点学科进入；每科可选 5 / 10 / 20 题，题目从整池随机发牌，抽完一轮才会重复。</p>
+    <div class="keyprobe"><button class="ghost" id="btnKeys">🧪 遥控器按键测试</button>
+      <span class="kptip">遥控器哪个键不灵？按 OK 打开它，再按那个键，屏幕左下角会显示它发来的键名</span></div>
   </section>
 
   <!-- 二级：学科内选入口 -->
@@ -319,6 +348,7 @@ button{font-family:inherit; cursor:pointer; border-radius:999px; font-size:15px;
       <div class="progress"><i id="qBar"></i></div>
       <span class="score">答对 <b id="qScore">0</b></span>
       <button class="ttsbtn" id="btnSpeak" title="再读一遍这道题">🔊 读题</button>
+      <button class="ttsbtn" id="btnUp" title="回到上一层重新选入口">← 上一层</button>
     </div>
     <div class="card">
       <div class="qtag" id="qTag"></div>
@@ -819,10 +849,12 @@ function buildRound(poolId, n, mode){
 /* ================= 遥控器 / 键盘焦点 ================= */
 let focusList = [], focusIdx = -1;
 function clearKFocus(){ $$(".kfocus").forEach(el => el.classList.remove("kfocus")); }
-function setFocusables(list){
+function setFocusables(list, autoFirst){
   clearKFocus();
-  focusList = (list || []).filter(el => el && !el.disabled && el.offsetParent !== null);
+  focusList = (list || []).filter(el => el && !el.disabled);
   focusIdx = -1;
+  // 电视/遥控器友好：先给第一个元素套上焦点环（按 OK 即可进入），渲染完成后再执行一次
+  if(autoFirst && focusList.length) requestAnimationFrame(() => { if(focusList.length){ focusIdx = -1; moveFocus(1); } });
 }
 function moveFocus(delta){
   if(!focusList.length) return;
@@ -856,6 +888,8 @@ function subjectRemaining(sub){
 function showView(id){
   ["viewHome", "viewSubject", "viewQuiz", "viewResult", "viewAudio"].forEach(v => $("#" + v).classList.toggle("hidden", v !== id));
   $("#btnHome").style.visibility = (id === "viewHome") ? "hidden" : "visible";
+  document.body.classList.toggle("in-quiz", id === "viewQuiz");
+  if(id !== "viewQuiz" && window.speechSynthesis) { try{ speechSynthesis.cancel(); }catch(e){} }
   window.scrollTo({ top: 0, behavior: "smooth" });
 }
 function setSubjectTheme(sub){
@@ -902,7 +936,7 @@ function renderHome(){
   $$("#subjectGrid .scard").forEach(el => { el.style.setProperty("--c", COLORS[el.dataset.sub]); });
   $$("#subjectGrid .scard").forEach(el => el.addEventListener("click", () => enterSubject(el.dataset.sub)));
   showView("viewHome");
-  setFocusables($$("#subjectGrid .scard"));
+  setFocusables([...$$("#subjectGrid .scard"), $("#btnKeys")], true);
 }
 
 /* ---------- 学科页 ---------- */
@@ -934,7 +968,7 @@ function enterSubject(sub){
     $("#packList").classList.add("hidden");
     $$("#levelList .levelcard").forEach(b => b.addEventListener("click", () => enterLevel(b.dataset.level)));
     showView("viewSubject");
-    setFocusables($$("#levelList .levelcard"));
+    setFocusables($$("#levelList .levelcard"), true);
     return;
   }
 
@@ -979,7 +1013,7 @@ function renderEntries(packs, audioFolders, sub){
     : (audioHtml || `<p class="empty">这个入口还没有内容。</p>`);
   $$("#packList .pack[data-pool]").forEach(b => b.addEventListener("click", () => startGame(b.dataset.pool)));
   $$("#packList .audioentry").forEach(b => b.addEventListener("click", () => openAudio(b.dataset.folder)));
-  setFocusables($$("#packList .pack"));
+  setFocusables($$("#packList .pack"), true);
 }
 
 /* ---------- 出题 ---------- */
@@ -1009,7 +1043,7 @@ function renderQ(){
   $$("#qOptions .opt").forEach(b => b.addEventListener("click", () => answer(Number(b.dataset.i))));
   $("#qFeedback").classList.add("hidden");
   $("#btnNext").disabled = true;
-  setFocusables($$("#qOptions .opt"));
+  setFocusables([...$$("#qOptions .opt"), $("#btnSpeak"), $("#btnUp"), $("#btnReplay"), $("#btnNext")], true);
   const spoken = q.tts || (String(q.prompt || "").split("\n\n").pop() || q.prompt);
   state.spoken = spoken;
   state.spokenLang = isAscii(spoken) ? "en-US" : "zh-CN";
@@ -1072,11 +1106,18 @@ function finish(){
   $("#btnBar") && ($("#btnBar").style.width = "100%");
   beep("win");
   showView("viewResult");
-  setFocusables([$("#btnAgain"), bw.disabled ? null : bw, $("#btnBackSub")]);
+  setFocusables([$("#btnAgain"), bw.disabled ? null : bw, $("#btnBackSub")], true);
 }
 
 /* ---------- 事件 ---------- */
 $("#btnHome").addEventListener("click", () => { renderHome(); });
+/* 返回上一层：答题中途想换个入口时用（英语回到 PU1/PU2/通用分级 的入口列表，其他学科回到本学科入口） */
+function backOneLevel(){
+  if(state.level) enterLevel(state.level.id);
+  else if(state.subject) enterSubject(state.subject);
+  else renderHome();
+}
+$("#btnUp").addEventListener("click", backOneLevel);
 $("#btnBackSub").addEventListener("click", () => { enterSubject(state.subject); });
 $("#btnAgain").addEventListener("click", () => { startGame(state.poolId, "normal"); });
 $("#btnWrong").addEventListener("click", () => { startGame(state.poolId, "wrong"); });
@@ -1112,7 +1153,7 @@ $("#setSfx").addEventListener("change", e => { settings.sfx = e.target.checked; 
 (function(){
   const btn = $("#btnTv"), app = $("#app");
   let on = store.get("lc_tv", false);
-  function apply(){ app.style.zoom = on ? "1.22" : ""; btn.textContent = on ? "关闭大屏" : "大屏模式"; }
+  function apply(){ app.style.zoom = on ? "1.22" : ""; document.body.classList.toggle("tv", on); btn.textContent = on ? "关闭大屏" : "大屏模式"; }
   apply();
   btn.addEventListener("click", () => { on = !on; store.set("lc_tv", on); apply(); });
 })();
@@ -1144,7 +1185,7 @@ function openAudio(folder){
   $("#apBar").style.width = "0%";
   $("#apPlay").textContent = "播放";
   showView("viewAudio");
-  setFocusables($$("#audioList .atrack"));
+  setFocusables($$("#audioList .atrack"), true);
 }
 function playTrack(i){
   if(!AUD.list.length) return;
@@ -1202,15 +1243,28 @@ document.addEventListener("keydown", e => {
     const MAP = { 13: "Enter", 37: "ArrowLeft", 38: "ArrowUp", 39: "ArrowRight", 40: "ArrowDown", 32: " ", 27: "Escape" };
     k = MAP[e.keyCode] || "";
   }
-  const up = k === "ArrowUp" || k === "ArrowLeft";
-  const down = k === "ArrowDown" || k === "ArrowRight";
-  const ok = k === "Enter" || k === " " || k === "Select" || k === "NumpadEnter";
+  // 部分电视把遥控器四色键只报键码（红 403 / 绿 404 / 黄 405 / 蓝 406）
+  const COLOR = { 403: 0, 404: 1, 405: 2, 406: "speak" };
+  const ck = COLOR[e.keyCode];
+  const up = k === "ArrowUp" || k === "ArrowLeft" || k === "Up" || k === "Left";
+  const down = k === "ArrowDown" || k === "ArrowRight" || k === "Down" || k === "Right";
+  const ok = k === "Enter" || k === " " || k === "Spacebar" || k === "Select" || k === "Accept" || k === "NumpadEnter";
+  const mediaPlay = k === "MediaPlayPause" || k === "MediaPlay" || k === "MediaPause";
+  const backKey = k === "Escape" || k === "Esc" || k === "Backspace" || k === "GoBack" || k === "BrowserBack" || k === "Back" || k === "XF86Back";
 
   if(viewIs("viewQuiz")){
     if(!state.answered){
+      if(ck === "speak" || mediaPlay){ e.preventDefault(); $("#btnSpeak").click(); return; }
+      if(ck !== undefined){ e.preventDefault(); answer(ck); return; }
       if(up){ e.preventDefault(); moveFocus(-1); return; }
       if(down){ e.preventDefault(); moveFocus(1); return; }
-      if(ok){ e.preventDefault(); if(focusIdx >= 0) answer(focusIdx); return; }
+      if(ok){
+        e.preventDefault();
+        const el = focusList[focusIdx];
+        if(el && el.classList.contains("opt")) answer(Number(el.dataset.i));
+        else if(el) el.click();
+        return;
+      }
       if("123".includes(k)){ answer(Number(k) - 1); return; }
       const u = k.toUpperCase();
       if("ABC".indexOf(u) >= 0){ answer("ABC".indexOf(u)); return; }
@@ -1218,21 +1272,41 @@ document.addEventListener("keydown", e => {
     }
     if(ok || down){ e.preventDefault(); nextQ(); return; }
     if(up){ e.preventDefault(); return; }
-    if(k === "r" || k === "R"){ e.preventDefault(); $("#btnReplay").click(); return; }
+    if(k === "r" || k === "R" || mediaPlay){ e.preventDefault(); $("#btnReplay").click(); return; }
     return;
   }
 
   if(viewIs("viewAudio")){
-    if(k === "ArrowLeft"){ e.preventDefault(); playTrack(AUD.idx - 1); return; }
-    if(k === "ArrowRight"){ e.preventDefault(); playTrack(AUD.idx + 1); return; }
-    if(k === " "){ e.preventDefault(); togglePlay(); return; }
+    if(k === "ArrowLeft" || k === "Left"){ e.preventDefault(); playTrack(AUD.idx - 1); return; }
+    if(k === "ArrowRight" || k === "Right"){ e.preventDefault(); playTrack(AUD.idx + 1); return; }
+    if(k === " " || mediaPlay){ e.preventDefault(); togglePlay(); return; }
   }
 
   if(up){ e.preventDefault(); moveFocus(-1); return; }
   if(down){ e.preventDefault(); moveFocus(1); return; }
   if(ok){ e.preventDefault(); if(focusIdx >= 0) focusList[focusIdx].click(); return; }
-  if(k === "Escape" || k === "Backspace" || k === "GoBack" || k === "BrowserBack"){ e.preventDefault(); goBack(); }
+  if(backKey){ e.preventDefault(); goBack(); }
 });
+
+/* 遥控器按键调试：首页"🧪 遥控器按键测试"按钮打开（TV 上方向键可达），或网址加 ?keys=1 */
+let keyProbeBox = null;
+function toggleKeyProbe(force){
+  if(keyProbeBox && force !== true){ keyProbeBox.remove(); keyProbeBox = null; return; }
+  if(keyProbeBox) return;
+  const box = document.createElement("div");
+  box.style.cssText = "position:fixed;left:10px;bottom:10px;z-index:99999;background:rgba(0,0,0,.88);color:#7dff7d;" +
+    "font:13px/1.6 Consolas,monospace;padding:10px 12px;border-radius:10px;max-width:70vw;white-space:pre-wrap;pointer-events:none";
+  box.textContent = "遥控器按键测试\n请按一下你想测的键（方向 / OK / 返回 / 四色键都行）\n这里会显示它发来的 key / keyCode / code\n（再点一次首页的按钮可关闭）";
+  document.body.appendChild(box);
+  keyProbeBox = box;
+  document.addEventListener("keydown", e => {
+    if(!keyProbeBox) return;
+    keyProbeBox.textContent = "key = " + JSON.stringify(e.key) + "\nkeyCode = " + e.keyCode + "\ncode = " + JSON.stringify(e.code || "") + "\n\n最近一次按键如上；继续按可反复查看";
+  }, true);
+}
+const _btnKeys = document.getElementById("btnKeys");
+if(_btnKeys) _btnKeys.addEventListener("click", () => toggleKeyProbe());
+if(/[?&]keys=1(?:&|$)/.test(location.search)) toggleKeyProbe(true);
 
 /* 启动 */
 renderHome();

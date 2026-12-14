@@ -305,6 +305,11 @@ button{font-family:inherit; cursor:pointer; border-radius:999px; font-size:15px;
 .modebtn.on{background:var(--accent); border-color:var(--accent); color:#fff}
 .modebtn.on:hover{color:#fff}
 
+/* 读题无声的诊断提示（微信内置浏览器 / 无朗读引擎 / 手机音量） */
+.ttstip{margin-top:8px; padding:8px 12px; border-radius:10px; background:#fff6e5; border:1px solid #f0d9a8;
+  color:#8a5a12; font-size:13px; line-height:1.5}
+body.tv .ttstip{font-size:15px}
+
 </style>
 </head>
 <body data-subject="yuwen">
@@ -375,6 +380,7 @@ button{font-family:inherit; cursor:pointer; border-radius:999px; font-size:15px;
       <button class="ghost" id="btnSkip" aria-label="跳过这道题，看答案">跳过（不会做）</button>
       <button class="primary" id="btnNext" disabled>下一题</button>
     </div>
+    <div class="ttstip hidden" id="ttsTip"></div>
   </section>
 
   <!-- 四级：成绩 -->
@@ -863,7 +869,8 @@ const TTS = (() => {
     if(!body){ if(onDone) try{ onDone(); }catch(e){} return; }
     const my = ++token;
     const ss = window.speechSynthesis;
-    try{ ss.cancel(); ss.resume && ss.resume(); }catch(e){}
+    const wasSpeaking = !!ss.speaking;
+    try{ if(wasSpeaking) ss.cancel(); ss.resume && ss.resume(); }catch(e){}
     const isEn = /^en/i.test(lang || "");
     const list = split(body, isEn ? 78 : 54);
     const speakOne = () => {
@@ -877,7 +884,11 @@ const TTS = (() => {
         u.rate = isEn ? .92 : .95;
         u.volume = 1;
         v = pick(u.lang);
-        if(v){ try{ u.voice = v; }catch(e){} if(v.lang) u.lang = v.lang; }
+        // 安卓/苹果的本地语音引擎一旦被“显式指定 voice”容易直接不出声，手机上只给 lang 让它自己选；
+        // 桌面端（有 Online Natural 语音）才显式指定，保证用上大声的自然语音。
+        const mobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || "");
+        if(v && !mobile){ try{ u.voice = v; }catch(e){} if(v.lang) u.lang = v.lang; }
+        else if(lang){ u.lang = lang; }
       }catch(e){ setTimeout(speakOne, 40); return; }
       let started = false;
       u.onstart = () => { started = true; };
@@ -916,7 +927,8 @@ const TTS = (() => {
         if(list2.length || tries > 15){ clearInterval(timer); speakOne(); }
       }, 100);
     };
-    setTimeout(start, 90);
+    // 没在朗读时直接开口（保留用户手势上下文，iOS/安卓更可靠）；正在朗读才等 90ms 让引擎从 cancel 恢复
+    setTimeout(start, wasSpeaking ? 90 : 0);
   }
   function seq(items){
     const list = (items || []).filter(x => x && String(x.text || "").trim());
@@ -930,8 +942,52 @@ const TTS = (() => {
   return { say, supported, seq };
 })();
 
+/* 手机浏览器要求“第一次朗读”发生在用户手势里，否则会被静音丢弃：
+   在第一次点按/触摸时先播一个几乎无声的短句把引擎解锁。 */
+(function unlockSpeech(){
+  if(!("speechSynthesis" in window)) return;
+  let done = false;
+  const handler = () => {
+    if(done) return; done = true;
+    try{
+      if(settings.voice){
+        const u = new SpeechSynthesisUtterance(" ");
+        u.volume = 0.01; u.lang = "zh-CN"; u.rate = 1.6;
+        window.speechSynthesis.speak(u);
+      }
+    }catch(e){}
+    document.removeEventListener("pointerdown", handler, true);
+    document.removeEventListener("touchstart", handler, true);
+  };
+  document.addEventListener("pointerdown", handler, true);
+  document.addEventListener("touchstart", handler, true);
+})();
+
 function speak(text, lang){
   try{ TTS.say(text, lang); }catch(e){}
+}
+
+/* 读题出声的条件诊断：微信内置浏览器、设备没有朗读引擎，都会让“读题”没声 */
+const TTS_ENV = (() => {
+  const ua = navigator.userAgent || "";
+  const wechat = /MicroMessenger/i.test(ua);
+  const ios = /iPad|iPhone|iPod/i.test(ua);
+  const android = /Android/i.test(ua);
+  return { wechat, ios, android, mobile: wechat || ios || android };
+})();
+function ttsTipText(){
+  if(!TTS.supported()) return "这台设备的浏览器不支持朗读，读题没有声音（文字都在屏幕上，可以点「听音频」）。";
+  if(TTS_ENV.wechat) return "现在是在微信里打开的 —— 微信内置浏览器常把朗读静音。点右上角「⋯」→「在浏览器打开」，或换 Safari / Chrome 打开，读题就正常了。";
+  if(!((window.speechSynthesis.getVoices() || []).length)) return "这台设备没装朗读引擎（TTS），读题没有声音；可以先看文字，或用「听音频」听课文录音。";
+  if(TTS_ENV.mobile) return "如果读题声音很小：手机侧边音量键要调到“媒体音量”，另外部分安卓机需要把「设置 → 无障碍 → 文字转语音」的输出音量调大。";
+  return "";
+}
+function refreshTtsTip(){
+  const el = $("#ttsTip");
+  if(!el) return;
+  const txt = settings.voice ? ttsTipText() : "";
+  el.textContent = txt;
+  el.classList.toggle("hidden", !txt);
 }
 
 /* ====== 朗读计划：每种题型的“该读中文 / 该读英文”在这里定死 ====== */
@@ -1312,6 +1368,7 @@ function renderQ(){
   const shownPrompt = showTts ? (q.prompt + "\n\n" + q.tts) : q.prompt;
   $("#qText").textContent = shownPrompt;
   $("#qText").classList.toggle("long", (shownPrompt || "").length > 110);
+  try{ refreshTtsTip(); }catch(e){}
   const hint = $("#qHint");
   if(hint){ hint.textContent = showTts ? (ttsOk ? "读题已关闭，题目已改成文字显示" : "这台设备不支持语音朗读，题目已改成文字显示") : ""; hint.classList.toggle("hidden", !showTts); }
   $("#qOptions").innerHTML = opts.map((o, i) =>

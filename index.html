@@ -305,11 +305,6 @@ button{font-family:inherit; cursor:pointer; border-radius:999px; font-size:15px;
 .modebtn.on{background:var(--accent); border-color:var(--accent); color:#fff}
 .modebtn.on:hover{color:#fff}
 
-/* 读题无声的诊断提示（微信内置浏览器 / 无朗读引擎 / 手机音量） */
-.ttstip{margin-top:8px; padding:8px 12px; border-radius:10px; background:#fff6e5; border:1px solid #f0d9a8;
-  color:#8a5a12; font-size:13px; line-height:1.5}
-body.tv .ttstip{font-size:15px}
-
 </style>
 </head>
 <body data-subject="yuwen">
@@ -380,7 +375,6 @@ body.tv .ttstip{font-size:15px}
       <button class="ghost" id="btnSkip" aria-label="跳过这道题，看答案">跳过（不会做）</button>
       <button class="primary" id="btnNext" disabled>下一题</button>
     </div>
-    <div class="ttstip hidden" id="ttsTip"></div>
   </section>
 
   <!-- 四级：成绩 -->
@@ -790,210 +784,42 @@ function beep(kind){
   gain.gain.exponentialRampToValueAtTime(.0001, now + cfg.d);
   osc.start(now); osc.stop(now + cfg.d + .02);
 }
-/* ---------- 朗读：手机浏览器要更"耐心" ----------
-   手机上的坑（电脑上不会出现）：
-   1) cancel() 紧接着 speak() 同一个 tick，Android Chrome 会把这次朗读丢掉 → 变成完全没声；
-   2) 一段话太长（阅读题整段英文、长诗）时，部分引擎直接不读或读到一半卡住，之后所有朗读都哑掉；
-   3) 引擎偶发"卡在 speaking 状态"，再 speak 也不会响 → 需要看门狗：没开始就取消重试一次。 */
-const TTS = (() => {
-  const punct = "。！？；，、,.;!?";
-  let token = 0;
-
-  const supported = () => "speechSynthesis" in window && typeof SpeechSynthesisUtterance === "function";
-
-  function clean(t){
-    return String(t || "")
-      .replace(/[_□]+/g, "，")
-      .replace(/[“”"『』「」《》〈〉（）()\[\]【】]/g, " ")
-      .replace(/[ \t]{2,}/g, " ")
-      .replace(/\n+/g, "。")
-      .trim();
-  }
-  function pick(lang){
-    try{
-      const vs = window.speechSynthesis.getVoices() || [];
-      if(!vs.length) return null;
-      const p = String(lang).slice(0, 2).toLowerCase();
-      const norm = v => String(v.lang || "").toLowerCase().replace("_", "-");
-      const exact = vs.filter(v => norm(v).startsWith(p));
-      // 默认回到“本地语音优先”（这是稳定能出声的一套）；“在线自然语音”只在设置里显式打开时才优先，
-      // 因为它依赖网络服务，手机上多半拿不到、点了会一直不开口（表现为没声音）。
-      const natural = !!settings.naturalVoice;
-      const score = v => {
-        const n = String(v.name || "");
-        const l = norm(v);
-        let s = 0;
-        if(natural){
-          if(/Natural|Neural/i.test(n)) s += 6;
-          if(!v.localService) s += 4;
-        }else{
-          if(v.localService) s += 6;
-          if(!v.localService) s -= 4;
-        }
-        if(p === "en"){
-          if(l.indexOf("en-gb") === 0) s += 1;   // Power Up 是英音教材，同分时优先英音
-          if(/Multilingual/i.test(n)) s -= 2;
-        }
-        return s;
-      };
-      const chosenExact = exact.slice().sort((a, b) => score(b) - score(a));
-      const localExact = chosenExact.filter(v => v.localService);
-      if(localExact.length) return localExact[0];
-      // 手机上没有“英文本地语音”时（安卓常见：英文只有网络语音，国内连不上 = 没声音），
-      // 就借本机的中文语音来读英文（口音重一点，但一定出得了声）。
-      const mobile = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || "");
-      if(mobile && !natural){
-        const localAny = vs.filter(v => v.localService);
-        const zhLocal = localAny.filter(v => norm(v).startsWith("zh"));
-        if(zhLocal.length) return zhLocal[0];
-        if(localAny.length) return localAny[0];
-      }
-      const chosen = chosenExact[0];
-      if(chosen) return chosen;
-      // 没有对应语种的声音：英文题退回中文声音（中文引擎读英文也行，总比没声音强）
-      if(p === "en"){
-        const zh = vs.filter(v => norm(v).startsWith("zh"));
-        const z = zh.slice().sort((a, b) => score(b) - score(a))[0];
-        if(z) return z;
-      }
-      return vs.slice().sort((a, b) => score(b) - score(a))[0] || null;
-    }catch(e){ return null; }
-  }
-  function pickLocal(lang){
-    try{
-      const vs = window.speechSynthesis.getVoices() || [];
-      const p = String(lang || "zh").slice(0, 2).toLowerCase();
-      const norm = v => String(v.lang || "").toLowerCase().replace("_", "-");
-      return vs.find(v => v.localService && norm(v).startsWith(p)) || vs.find(v => norm(v).startsWith(p)) || null;
-    }catch(e){ return null; }
-  }
-  function split(t, max){
-    if(t.length <= max) return [t];
-    const out = []; let cur = "";
-    for(const ch of t){
-      cur += ch;
-      if(cur.length >= max || (punct.includes(ch) && cur.length >= 20)){ out.push(cur); cur = ""; }
-    }
-    if(cur.trim()) out.push(cur);
-    return out.filter(s => s.trim());
-  }
-  function say(text, lang, onDone){
-    if(!settings.voice || !text) return;
-    if(!supported()) return;
-    const body = clean(text);
-    if(!body){ if(onDone) try{ onDone(); }catch(e){} return; }
-    const my = ++token;
+/* ---------- 朗读：最简版（系统自带语音） ----------
+   就是最初那一版：cancel → 一个 SpeechSynthesisUtterance → speak。
+   只用本机/系统自带的声音（不用在线自然语音），不加兜底、看门狗、状态机。定稿，不再改动。 */
+function hasSpeech(){
+  return "speechSynthesis" in window && typeof SpeechSynthesisUtterance === "function";
+}
+function speak(text, lang, onDone){
+  const done = () => { if(onDone) try{ onDone(); }catch(e){} };
+  if(!settings.voice || !text) return done();
+  if(!hasSpeech()) return done();
+  try{
     const ss = window.speechSynthesis;
-    const wasSpeaking = !!ss.speaking;
-    try{ if(wasSpeaking) ss.cancel(); ss.resume && ss.resume(); }catch(e){}
-    const isEn = /^en/i.test(lang || "");
-    const list = split(body, isEn ? 78 : 54);
-    const speakOne = () => {
-      if(my !== token) return;
-      if(!list.length){ if(onDone) try{ onDone(); }catch(e){} return; }
-      const piece = list.shift();
-      let u, v = null;
-      try{
-        u = new SpeechSynthesisUtterance(piece);
-        u.lang = lang || "zh-CN";
-        u.rate = isEn ? .92 : .95;
-        u.volume = 1;
-        v = pick(u.lang);
-        // 回到旧行为：明确指定选中的语音（本地语音在手机上表现最稳）
-        if(v){ try{ u.voice = v; }catch(e){} if(v.lang) u.lang = v.lang; }
-        else if(lang){ u.lang = lang; }
-      }catch(e){ setTimeout(speakOne, 40); return; }
-      let started = false;
-      let attempt = 0;
-      const attempts = [
-        { voice: v, lang: u.lang, rate: u.rate, vol: 1 },              // ① 选中的语音
-        { voice: pickLocal(lang), lang: lang || u.lang, rate: u.rate, vol: 1 },  // ② 本地同语种
-        { voice: null, lang: lang || u.lang, rate: u.rate, vol: 1 },   // ③ 什么都不指定，交给系统
-        { voice: pickLocal("zh-CN"), lang: "zh-CN", rate: 1, vol: 1 }  // ④ 中文语音兜底（念英文也出声）
-      ];
-      const armWatchdog = ms => {
-        setTimeout(() => {
-          if(my !== token || started) return;
-          attempt++;
-          if(attempt >= attempts.length){ setTimeout(speakOne, 60); return; }
-          try{ ss.cancel(); }catch(e){}
-          const a = attempts[attempt];
-          setTimeout(() => {
-            if(my !== token || started) return;
-            let u2;
-            try{ u2 = new SpeechSynthesisUtterance(piece); }catch(e){ return; }
-            try{
-              if(a.lang) u2.lang = a.lang;
-              u2.rate = a.rate; u2.volume = a.vol;
-              if(a.voice){ try{ u2.voice = a.voice; }catch(e){} }
-            }catch(e){}
-            u2.onstart = () => { started = true; };
-            u2.onend = () => setTimeout(speakOne, 60);
-            u2.onerror = () => setTimeout(speakOne, 60);
-            try{ ss.speak(u2); }catch(e){ return; }
-            armWatchdog(ms + 400);
-          }, 140);
-        }, ms);
-      };
-      u.onstart = () => { started = true; };
-      u.onend = () => setTimeout(speakOne, 60);
-      u.onerror = () => setTimeout(speakOne, 60);
-      try{ ss.speak(u); }catch(e){ return; }
-      armWatchdog(1200);
-    };
-    // 没在朗读时“同步”开口：手机浏览器要求第一句朗读在用户手势里发生，
-    // 任何 setTimeout 都可能让手势失效导致静音；正在朗读时才延迟 90ms 等引擎从 cancel 恢复。
-    const start = () => {
-      const ss2 = window.speechSynthesis;
-      if(ss2 && (ss2.getVoices() || []).length) return speakOne();
-      let tries = 0;
-      const timer = setInterval(() => {
-        tries++;
-        const list2 = (window.speechSynthesis && window.speechSynthesis.getVoices()) || [];
-        if(list2.length || tries > 15){ clearInterval(timer); speakOne(); }
-      }, 100);
-    };
-    // 没在朗读时直接开口（保留用户手势上下文，iOS/安卓更可靠）；正在朗读才等 90ms 让引擎从 cancel 恢复
-    // 关键：刚开始读（引擎空闲）时直接同步调用，保住用户手势；正在读才等 90ms
-    if(wasSpeaking) setTimeout(start, 90); else start();
-  }
-  function seq(items){
-    const list = (items || []).filter(x => x && String(x.text || "").trim());
-    if(!list.length) return;
-    const step = i => {
-      if(i >= list.length) return;
-      say(list[i].text, list[i].lang || "", () => step(i + 1));
-    };
-    step(0);
-  }
-  return { say, supported, seq };
-})();
-
-function speak(text, lang){
-  try{ TTS.say(text, lang); }catch(e){}
+    const body = String(text).replace(/[_□]+/g, "，")
+      .replace(/[“”"『』「」《》〈〉（）()\[\]【】]/g, " ").replace(/\s+/g, " ").trim();
+    if(!body) return done();
+    ss.cancel();
+    const u = new SpeechSynthesisUtterance(body);
+    const zh = /[\u4e00-\u9fa5]/.test(body);
+    u.lang = lang || (zh ? "zh-CN" : "en-US");
+    u.rate = /^en/i.test(u.lang) ? .92 : .95;
+    u.volume = 1;
+    const lang2 = String(u.lang).slice(0, 2).toLowerCase();
+    const vs = ss.getVoices() || [];
+    const norm = v => String(v.lang || "").replace("_", "-").toLowerCase();
+    const v = vs.find(x => x.localService && norm(x).indexOf(lang2) === 0) || vs.find(x => norm(x).indexOf(lang2) === 0);
+    if(v){ try{ u.voice = v; }catch(e){} }
+    if(onDone) u.onend = done;
+    ss.speak(u);
+  }catch(e){ done(); }
 }
-
-/* 读题出声的条件诊断：微信内置浏览器、设备没有朗读引擎，都会让“读题”没声 */
-const TTS_ENV = (() => {
-  const ua = navigator.userAgent || "";
-  const wechat = /MicroMessenger/i.test(ua);
-  const ios = /iPad|iPhone|iPod/i.test(ua);
-  const android = /Android/i.test(ua);
-  return { wechat, ios, android, mobile: wechat || ios || android };
-})();
-function ttsTipText(){
-  if(!TTS.supported()) return "这台设备的浏览器不支持朗读，读题没有声音（文字都在屏幕上，可以点「听音频」）。";
-  if(TTS_ENV.wechat) return "现在是在微信里打开的 —— 微信内置浏览器常把朗读静音。点右上角「⋯」→「在浏览器打开」，或换 Safari / Chrome 打开，读题就正常了。";
-  if(!((window.speechSynthesis.getVoices() || []).length)) return "这台设备没装朗读引擎（TTS），读题没有声音；可以先看文字，或用「听音频」听课文录音。";
-  if(TTS_ENV.mobile) return "如果读题声音很小：手机侧边音量键要调到“媒体音量”，另外部分安卓机需要把「设置 → 无障碍 → 文字转语音」的输出音量调大。";
-  return "";
-}
-function refreshTtsTip(){
-  const el = $("#ttsTip");
-  if(!el) return;
-  const txt = settings.voice ? ttsTipText() : "";
-  el.textContent = txt;
-  el.classList.toggle("hidden", !txt);
+function speakPlan(list){
+  const arr = (list || []).filter(x => x && String(x.text || "").trim());
+  if(!arr.length) return;
+  let i = 0;
+  const step = () => { if(i >= arr.length) return; const p = arr[i++]; speak(p.text, p.lang || "", step); };
+  step();
 }
 
 /* ====== 朗读计划：每种题型的“该读中文 / 该读英文”在这里定死 ====== */
@@ -1032,7 +858,7 @@ function speechPlan(q){
 function playPlan(){
   const plan = state.plan || [];
   if(!plan.length) return;
-  try{ TTS.seq(plan); }catch(e){}
+  try{ speakPlan(plan); }catch(e){}
 }
 
 /* ================= 抽题：牌堆轮转 ================= */
@@ -1369,12 +1195,11 @@ function renderQ(){
   $("#qScore").textContent = state.score;
   $("#qTag").textContent = q.tag;
   // 听句类题目靠语音出题：没有读题、或设备根本不支持语音时，必须把英文显示出来
-  const ttsOk = (typeof TTS.supported === "function") ? TTS.supported() : true;
+  const ttsOk = hasSpeech();
   const showTts = !!(q.tts && (!settings.voice || !ttsOk));
   const shownPrompt = showTts ? (q.prompt + "\n\n" + q.tts) : q.prompt;
   $("#qText").textContent = shownPrompt;
   $("#qText").classList.toggle("long", (shownPrompt || "").length > 110);
-  try{ refreshTtsTip(); }catch(e){}
   const hint = $("#qHint");
   if(hint){ hint.textContent = showTts ? (ttsOk ? "读题已关闭，题目已改成文字显示" : "这台设备不支持语音朗读，题目已改成文字显示") : ""; hint.classList.toggle("hidden", !showTts); }
   $("#qOptions").innerHTML = opts.map((o, i) =>

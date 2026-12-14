@@ -816,24 +816,39 @@ const TTS = (() => {
       const p = String(lang).slice(0, 2).toLowerCase();
       const norm = v => String(v.lang || "").toLowerCase().replace("_", "-");
       const exact = vs.filter(v => norm(v).startsWith(p));
-      // 本地 SAPI 语音（Huihui/Kangkang/Zira…）音量普遍很小；优先用“在线自然语音”（Neural/Natural），
-      // 它和听音频里的 mp3 音量接近。没网时自然语音会失败，看门狗会退回本地语音。
+      // 默认回到“本地语音优先”（这是稳定能出声的一套）；“在线自然语音”只在设置里显式打开时才优先，
+      // 因为它依赖网络服务，手机上多半拿不到、点了会一直不开口（表现为没声音）。
+      const natural = !!settings.naturalVoice;
       const score = v => {
         const n = String(v.name || "");
         const l = norm(v);
         let s = 0;
-        if(/Natural|Neural/i.test(n)) s += 6;
-        if(!v.localService) s += 3;
-        if(p === "zh" && /Xiaoxiao|Xiaoyi|Yunxi|Yunjian|Xiaohan/i.test(n)) s += 3;
+        if(natural){
+          if(/Natural|Neural/i.test(n)) s += 6;
+          if(!v.localService) s += 4;
+        }else{
+          if(v.localService) s += 6;
+          if(!v.localService) s -= 4;
+        }
         if(p === "en"){
-          if(l.indexOf("en-gb") === 0) s += 4;        // Power Up 是英音教材
-          else if(l.indexOf("en-us") === 0) s += 3;
-          if(/Sonia|Libby|Aria|Jenny|Emma|Ava|Michelle/i.test(n)) s += 2;
+          if(l.indexOf("en-gb") === 0) s += 1;   // Power Up 是英音教材，同分时优先英音
           if(/Multilingual/i.test(n)) s -= 2;
         }
         return s;
       };
-      const chosen = exact.slice().sort((a, b) => score(b) - score(a))[0];
+      const chosenExact = exact.slice().sort((a, b) => score(b) - score(a));
+      const localExact = chosenExact.filter(v => v.localService);
+      if(localExact.length) return localExact[0];
+      // 手机上没有“英文本地语音”时（安卓常见：英文只有网络语音，国内连不上 = 没声音），
+      // 就借本机的中文语音来读英文（口音重一点，但一定出得了声）。
+      const mobile = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || "");
+      if(mobile && !natural){
+        const localAny = vs.filter(v => v.localService);
+        const zhLocal = localAny.filter(v => norm(v).startsWith("zh"));
+        if(zhLocal.length) return zhLocal[0];
+        if(localAny.length) return localAny[0];
+      }
+      const chosen = chosenExact[0];
       if(chosen) return chosen;
       // 没有对应语种的声音：英文题退回中文声音（中文引擎读英文也行，总比没声音强）
       if(p === "en"){
@@ -884,10 +899,8 @@ const TTS = (() => {
         u.rate = isEn ? .92 : .95;
         u.volume = 1;
         v = pick(u.lang);
-        // 安卓/苹果的本地语音引擎一旦被“显式指定 voice”容易直接不出声，手机上只给 lang 让它自己选；
-        // 桌面端（有 Online Natural 语音）才显式指定，保证用上大声的自然语音。
-        const mobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || "");
-        if(v && !mobile){ try{ u.voice = v; }catch(e){} if(v.lang) u.lang = v.lang; }
+        // 回到旧行为：明确指定选中的语音（本地语音在手机上表现最稳）
+        if(v){ try{ u.voice = v; }catch(e){} if(v.lang) u.lang = v.lang; }
         else if(lang){ u.lang = lang; }
       }catch(e){ setTimeout(speakOne, 40); return; }
       let started = false;
@@ -940,27 +953,6 @@ const TTS = (() => {
     step(0);
   }
   return { say, supported, seq };
-})();
-
-/* 手机浏览器要求“第一次朗读”发生在用户手势里，否则会被静音丢弃：
-   在第一次点按/触摸时先播一个几乎无声的短句把引擎解锁。 */
-(function unlockSpeech(){
-  if(!("speechSynthesis" in window)) return;
-  let done = false;
-  const handler = () => {
-    if(done) return; done = true;
-    try{
-      if(settings.voice){
-        const u = new SpeechSynthesisUtterance(" ");
-        u.volume = 0.01; u.lang = "zh-CN"; u.rate = 1.6;
-        window.speechSynthesis.speak(u);
-      }
-    }catch(e){}
-    document.removeEventListener("pointerdown", handler, true);
-    document.removeEventListener("touchstart", handler, true);
-  };
-  document.addEventListener("pointerdown", handler, true);
-  document.addEventListener("touchstart", handler, true);
 })();
 
 function speak(text, lang){

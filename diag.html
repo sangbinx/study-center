@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<title>朗读诊断 · 学习中心</title>
+<style>
+  :root{--ink:#2b2b2b;--muted:#777;--line:#ddd;--bg:#faf8f3;--acc:#1d5b9c}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 -apple-system,"PingFang SC","Microsoft YaHei",sans-serif;padding:14px 14px 40px}
+  h1{font-size:20px;margin:6px 0 10px}
+  h2{font-size:16px;margin:22px 0 8px;color:var(--acc)}
+  .box{background:#fff;border:1px solid var(--line);border-radius:12px;padding:12px}
+  table{width:100%;border-collapse:collapse;font-size:13px}
+  td,th{border-bottom:1px solid #eee;padding:5px 4px;text-align:left;vertical-align:top}
+  th{color:var(--muted);font-weight:500}
+  button{font:inherit;padding:11px 14px;border-radius:10px;border:1px solid #cfd8e3;background:#fff;color:var(--ink);margin:0 8px 8px 0;min-height:46px}
+  button.primary{background:var(--acc);color:#fff;border-color:var(--acc)}
+  pre{background:#0f1720;color:#d7e3f0;padding:10px;border-radius:10px;font-size:12px;line-height:1.5;overflow:auto;max-height:44vh;white-space:pre-wrap;word-break:break-all}
+  .kv{display:grid;grid-template-columns:auto 1fr;gap:4px 10px;font-size:13px}
+  .kv b{color:var(--muted);font-weight:500}
+  .warn{background:#fff6e5;border:1px solid #f0d9a8;color:#8a5a12;padding:10px;border-radius:10px;font-size:13px;margin:10px 0}
+  .ok{color:#1a7f45}.bad{color:#b3261e}
+</style>
+</head>
+<body>
+<h1>朗读诊断（手机上打开这个页面）</h1>
+<div class="box"><div class="kv" id="env"></div></div>
+
+<div class="warn">用法：先点下面「① 极简朗读」——能不能听到？再依次点 ②③④，把最后「诊断结果」框里的文字截图发我。</div>
+
+<h2>① 极简朗读（只给文字，不设任何参数）</h2>
+<button class="primary" data-test="minimal">① 极简朗读（中文）</button>
+<button data-test="minimal_en">① 极简朗读（英文）</button>
+
+<h2>② 指定语音</h2>
+<button data-test="local">② 用第一个“本地”语音</button>
+<button data-test="any">② 用第一个语音</button>
+<button data-test="zh_en">② 用中文语音读英文</button>
+
+<h2>③ 不带 cancel 直接读</h2>
+<button data-test="nocancel">③ 直接 speak（不 cancel）</button>
+
+<h2>④ 对照：播放 mp3（课文录音）</h2>
+<button data-test="audio">④ 播放 R2 上的 mp3</button>
+
+<h2>结果</h2>
+<pre id="log"></pre>
+<button data-test="copy">复制诊断结果</button>
+<button data-test="clear">清空</button>
+
+<h2>本机语音列表</h2>
+<div class="box"><table id="vtab"><thead><tr><th>#</th><th>名称</th><th>语言</th><th>本地</th></tr></thead><tbody></tbody></table></div>
+
+<script>
+(function(){
+  var logEl = document.getElementById("log");
+  var lines = [];
+  function log(s){ lines.push(s); logEl.textContent = lines.join("\n"); }
+  function ts(){ return (performance.now()/1000).toFixed(1) + "s"; }
+
+  var ua = navigator.userAgent || "";
+  var env = {
+    "浏览器": ua,
+    "微信内": /MicroMessenger/i.test(ua) ? "是" : "否",
+    "系统": /Android/i.test(ua) ? "Android" : (/iPhone|iPad/i.test(ua) ? "iOS" : "桌面"),
+    "语音合成 API": ("speechSynthesis" in window) ? "有" : "没有",
+    "语音数量": "",
+    "页面地址": location.href
+  };
+  function drawEnv(){
+    var vs = (window.speechSynthesis && speechSynthesis.getVoices()) || [];
+    env["语音数量"] = vs.length;
+    var h = "";
+    Object.keys(env).forEach(function(k){
+      h += "<b>" + k + "</b><span>" + String(env[k]).replace(/[<>&]/g, "") + "</span>";
+    });
+    document.getElementById("env").innerHTML = h;
+    var tb = document.querySelector("#vtab tbody");
+    tb.innerHTML = vs.slice(0, 40).map(function(v, i){
+      return "<tr><td>" + (i+1) + "</td><td>" + v.name + "</td><td>" + v.lang + "</td><td>" + (v.localService ? "是" : "否") + "</td></tr>";
+    }).join("") || "<tr><td colspan=4>（没有可用的语音）</td></tr>";
+  }
+  drawEnv();
+  if(window.speechSynthesis && speechSynthesis.onvoiceschanged !== undefined){
+    speechSynthesis.onvoiceschanged = drawEnv;
+  }
+  setTimeout(drawEnv, 800);
+
+  function voices(){ return (window.speechSynthesis && speechSynthesis.getVoices()) || []; }
+  function firstLocal(lang){
+    var vs = voices();
+    var p = (lang||"zh").slice(0,2);
+    return vs.filter(function(v){ return v.localService && (v.lang||"").toLowerCase().indexOf(p) === 0; })[0] || null;
+  }
+
+  function speakCase(name, opts){
+    if(!("speechSynthesis" in window)){ log(ts() + " " + name + " → 错：浏览器没有语音合成"); return; }
+    var ss = speechSynthesis;
+    var u = new SpeechSynthesisUtterance(opts.text || "测试一下朗读");
+    if(opts.lang) u.lang = opts.lang;
+    if(opts.voice){ try{ u.voice = opts.voice; }catch(e){} }
+    if(opts.volume != null) u.volume = opts.volume;
+    if(opts.rate != null) u.rate = opts.rate;
+    log(ts() + " " + name + " → speak() 已调用" + (opts.voice ? "（voice=" + opts.voice.name + "）" : "（不指定 voice）"));
+    u.onstart = function(){ log(ts() + " " + name + " → onstart ✅ 真的开口了（speaking=" + ss.speaking + "）"); };
+    u.onend = function(){ log(ts() + " " + name + " → onend"); };
+    u.onerror = function(e){ log(ts() + " " + name + " → onerror: " + (e && (e.error || e.name || e.type))); };
+    if(opts.cancel !== false){ try{ ss.cancel(); }catch(e){} }
+    try{ ss.speak(u); }catch(e){ log(ts() + " " + name + " → 异常：" + e.message); }
+    setTimeout(function(){ log(ts() + " " + name + " → 1.5 秒后 speaking=" + ss.speaking + "、pending=" + ss.pending); }, 1500);
+  }
+
+  document.body.addEventListener("click", function(ev){
+    var b = ev.target.closest("button[data-test]");
+    if(!b) return;
+    var t = b.getAttribute("data-test");
+    var vs = voices();
+    if(t === "minimal") speakCase("① 极简(中文)", { text: "同学们好，这是朗读测试。", lang: "zh-CN" });
+    else if(t === "minimal_en") speakCase("① 极简(英文)", { text: "Hello, this is a reading test.", lang: "en-US" });
+    else if(t === "local"){ var v = firstLocal("zh"); speakCase("② 本地语音", { text: "这是用本地语音朗读的测试。", voice: v, lang: v ? v.lang : "zh-CN" }); }
+    else if(t === "any") speakCase("② 第一个语音", { text: "这是用第一个语音朗读的测试。", voice: vs[0], lang: vs[0] ? vs[0].lang : undefined });
+    else if(t === "zh_en"){ var z = firstLocal("zh") || vs[0]; speakCase("② 中文语音读英文", { text: "This is a reading test.", voice: z, lang: z ? z.lang : "zh-CN" }); }
+    else if(t === "nocancel") speakCase("③ 不 cancel 直接读", { text: "这是不取消直接朗读的测试。", lang: "zh-CN", cancel: false });
+    else if(t === "audio"){
+      var a = new Audio("https://pub-1f89bdd823e748d3b468bb1566f0c2a5.r2.dev/2CD1/1.02.mp3");
+      a.volume = 1;
+      a.play().then(function(){ log(ts() + " ④ mp3 → 正在播放（对照通道）"); }).catch(function(e){ log(ts() + " ④ mp3 → 播放失败：" + e.message); });
+    }
+    else if(t === "clear"){ lines = []; logEl.textContent = ""; }
+    else if(t === "copy"){
+      var txt = "【朗读诊断】\n" + Object.keys(env).map(function(k){ return k + "：" + env[k]; }).join("\n") + "\n\n语音列表（前 20）：\n" +
+        vs.slice(0,20).map(function(v,i){ return (i+1) + ". " + v.name + " / " + v.lang + " / " + (v.localService ? "本地" : "网络"); }).join("\n") +
+        "\n\n测试记录：\n" + lines.join("\n");
+      if(navigator.clipboard && navigator.clipboard.writeText){
+        navigator.clipboard.writeText(txt).then(function(){ log("已复制到剪贴板"); }, function(){ log("复制失败，请手动截图"); });
+      } else { log("无法复制，请截图"); }
+      log(txt.split("\n").slice(0, 3).join(" / ") + " …（完整内容见剪贴板）");
+    }
+  });
+})();
+</script>
+</body>
+</html>

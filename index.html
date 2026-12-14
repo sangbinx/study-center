@@ -744,10 +744,10 @@ const META = {
   english: { name: "英语", icon: "英", title: "英语", sub: "Power Up 1 / Power Up 2 教材同步 · 另有通用分级（人教版）",
     levels: [
       { id: "pu1", name: "Power Up 1", desc: "一年级用书 · 含 Start Smart（PU0 已并入）· 语法 / 单词 / 会话 / 阅读 / 听音频",
-        packs: [["pu1_g", "语法"], ["pu1_w", "单词"], ["pu1_c", "会话"], ["pu1_r", "阅读"]],
+        packs: [["pu1_g", "语法"], ["pu1_w", "单词"], ["pu1_c", "会话"], ["pu1_r", "阅读"], ["@unit", "单元练习"]],
         audio: ["1CD1", "1CD2", "1CD3", "1CD4"] },
       { id: "pu2", name: "Power Up 2", desc: "教材同步（U1–U9）· 语法 / 单词 / 会话 / 阅读 / 听音频",
-        packs: [["pu2_g", "语法"], ["pu2_w", "单词"], ["pu2_c", "会话"], ["pu2_r", "阅读"]],
+        packs: [["pu2_g", "语法"], ["pu2_w", "单词"], ["pu2_c", "会话"], ["pu2_r", "阅读"], ["@unit", "单元练习"]],
         audio: ["2CD1", "2CD2", "2CD3", "2CD4"] },
       { id: "grade", name: "通用分级", desc: "人教版方向 · 语法 / 单词 / 会话，各分小学、初中",
         packs: [["g_primary", "语法 · 小学"], ["w_primary", "单词 · 小学"], ["c_primary", "会话 · 小学"],
@@ -965,7 +965,7 @@ function pickDiverse(cands, n){
 }
 
 function buildRound(poolId, n, mode){
-  const pool = POOLS[poolId] || [];
+  const pool = POOLS[poolId] || DYN_POOLS[poolId] || [];
   if(mode === "wrong"){
     const wrongKeys = store.get("lc_wrong_" + poolId, []);
     let ws = pool.filter(q => wrongKeys.indexOf(q.uid) >= 0);
@@ -1084,6 +1084,7 @@ function rankOf(sub, ratio){
 /* ---------- 首页 ---------- */
 function renderHome(){
   returnPendingDeck();          // 离开答题页时把没答的题还回牌堆
+  state.path = ["home"]; state.unitPicker = false;
   setSubjectTheme("yuwen");
   $("#brandIcon").textContent = "学";
   $("#brandName").textContent = "学习中心";
@@ -1116,6 +1117,8 @@ function enterSubject(sub){
   returnPendingDeck();
   state.subject = sub;
   state.level = null;
+  state.path = ["home", "subject:" + sub];
+  state.unitPicker = false;
   setSubjectTheme(sub);
   const m = META[sub];
   $("#subjTitle").innerHTML = m.title + "<em>闯关</em>";
@@ -1155,6 +1158,8 @@ function enterLevel(levelId){
   const lv = (m.levels || []).find(x => x.id === levelId);
   if(!lv) return;
   state.level = lv;
+  state.path = ["home", "subject:" + state.subject, "level:" + lv.id];
+  state.unitPicker = false;
   $("#subjTitle").innerHTML = lv.name + "<em>闯关</em>";
   $("#subjSub").textContent = lv.desc;
   const n = (lv.packs || []).reduce((s, p) => s + (POOLS[p[0]] || []).length, 0);
@@ -1168,8 +1173,10 @@ function enterLevel(levelId){
 }
 
 function renderEntries(packs, audioFolders, sub){
-  const btns = packs.map(p =>
-    `<button class="pack" data-pool="${p[0]}">${p[1]}<span class="pn">（${state.n} 题）</span></button>`).join("");
+  state.curPacks = packs;
+  const btns = packs.map(p => p[0] === "@unit"
+    ? `<button class="pack unitentry" data-unit="pick">单元练习<span class="pn">（按单元）</span></button>`
+    : `<button class="pack" data-pool="${p[0]}">${p[1]}<span class="pn">（${state.n} 题）</span></button>`).join("");
   const audioHtml = (audioFolders && audioFolders.length)
     ? `<div class="gwrap"><div class="gtitle">听音频 · 课文录音</div><div class="grow">` +
       audioFolders.map(f => {
@@ -1182,13 +1189,70 @@ function renderEntries(packs, audioFolders, sub){
     ? `<div class="grow">${btns}</div>` + audioHtml
     : (audioHtml || `<p class="empty">这个入口还没有内容。</p>`);
   $$("#packList .pack[data-pool]").forEach(b => b.addEventListener("click", () => startGame(b.dataset.pool)));
+  $$("#packList .unitentry").forEach(b => b.addEventListener("click", () => {
+    if(state.unitPicker) { state.unitPicker = false; return enterLevel(state.level.id); }
+    openUnitPicker();
+  }));
   $$("#packList .audioentry").forEach(b => b.addEventListener("click", () => openAudio(b.dataset.folder)));
   setFocusables($$("#packList .pack"), isTv());
+}
+
+/* ---------- 单元练习：把某个单元（PU2 的 U1~U9）里的语法/单词/会话/阅读全抽出来 ---------- */
+const DYN_POOLS = {};
+function unitPool(levelId, u){
+  const packs = [levelId + "_g", levelId + "_w", levelId + "_c", levelId + "_r"];
+  const out = [];
+  packs.forEach(pid => (POOLS[pid] || []).forEach(q => {
+    const m = String(q.tag || "").match(/\bU(\d+)\b/);
+    if(m && Number(m[1]) === Number(u)) out.push(q);
+  }));
+  return out;
+}
+function unitNumbers(levelId){
+  const set = new Set();
+  [levelId + "_g", levelId + "_w", levelId + "_c", levelId + "_r"].forEach(pid =>
+    (POOLS[pid] || []).forEach(q => {
+      const m = String(q.tag || "").match(/\bU(\d+)\b/);
+      if(m) set.add(Number(m[1]));
+    }));
+  return Array.from(set).sort((a, b) => a - b);
+}
+function openUnitPicker(){
+  const lv = state.level || {};
+  const units = unitNumbers(lv.id);
+  const all = units.reduce((s, u) => s + unitPool(lv.id, u).length, 0);
+  // 入口照常保留（方便换别的入口），单元列表接在下面
+  renderEntries(state.curPacks || lv.packs || [], lv.audio || [], state.subject);
+  const items = units.map(u => {
+    const n = unitPool(lv.id, u).length;
+    return `<button class="pack unit${n ? "" : " off"}" data-unit="${u}"${n ? "" : " disabled"}>Unit ${u}<span class="pn">（${n} 题）</span></button>`;
+  }).join("");
+  $("#packList .grow:first-of-type").insertAdjacentHTML("afterend", `<div class="gwrap unitpick">
+    <div class="gtitle">单元练习 · 选一个单元（按 Power Up 2 课本单元）　<span class="tipx">再点「单元练习」或按 ← 上一层可收起</span></div>
+    <div class="grow">${items}<button class="pack unit${all ? "" : " off"}" data-all="1"${all ? "" : " disabled"}>全部单元混练<span class="pn">（${all} 题）</span></button></div>
+  </div>`);
+  state.unitPicker = true;
+  $$("#packList .unit[data-unit]").forEach(b => b.addEventListener("click", () => startUnitGame(Number(b.dataset.unit))));
+  const allBtn = $("#packList [data-all]");
+  if(allBtn) allBtn.addEventListener("click", () => startUnitGame(0));
+  setFocusables($$("#packList .pack"), isTv());
+}
+function startUnitGame(u){
+  const lv = state.level || {};
+  const units = unitNumbers(lv.id);
+  const pool = u === 0
+    ? units.reduce((acc, x) => acc.concat(unitPool(lv.id, x)), [])
+    : unitPool(lv.id, u);
+  const key = "dyn:" + lv.id + ":" + (u || "all");
+  DYN_POOLS[key] = pool;
+  state.unitPicker = false;
+  startGame(key, "normal");
 }
 
 /* ---------- 出题 ---------- */
 function startGame(poolId, mode){
   state.poolId = poolId;
+  state.path = basePath().concat(["quiz"]);
   state.mode = mode || "normal";
   state.round = buildRound(poolId, state.n, state.mode);
   state.idx = 0; state.score = 0; state.answers = [];
@@ -1319,17 +1383,32 @@ function finish(){
   bw.disabled = wrongCount === 0;
   $("#btnBar") && ($("#btnBar").style.width = "100%");
   beep("win");
+  state.path = basePath().concat(["result"]);
   showView("viewResult");
   setFocusables([$("#btnAgain"), bw.disabled ? null : bw, $("#btnBackSub")], isTv());
 }
 
 /* ---------- 事件 ---------- */
 $("#btnHome").addEventListener("click", () => { renderHome(); });
-/* 返回上一层：答题中途想换个入口时用（英语回到 PU1/PU2/通用分级 的入口列表，其他学科回到本学科入口） */
+/* 返回上一层：用“导航路径”回退，保证每个层级都退得对
+   首页 ← 学科 ← 分级/入口 ← 答题/成绩/听音频 */
+function basePath(){
+  const p = ["home"];
+  if(state.subject) p.push("subject:" + state.subject);
+  if(state.level) p.push("level:" + state.level.id);
+  return p;
+}
 function backOneLevel(){
-  if(state.level) enterLevel(state.level.id);
-  else if(state.subject) enterSubject(state.subject);
-  else renderHome();
+  // 单元练习的选择面板先关掉，不跳走
+  if(state.unitPicker && state.level){ state.unitPicker = false; return enterLevel(state.level.id); }
+  const p = state.path || ["home"];
+  if(p.length <= 1) return;
+  const prev = p[p.length - 2];
+  if(prev === "home") return renderHome();
+  if(prev.indexOf("subject:") === 0) return enterSubject(prev.slice(8));
+  if(prev.indexOf("level:") === 0) return enterLevel(prev.slice(6));
+  if(prev.indexOf("audio:") === 0) return openAudio(prev.slice(6));
+  renderHome();
 }
 $("#btnUp").addEventListener("click", backOneLevel);
 $("#btnBackSub").addEventListener("click", () => { enterSubject(state.subject); });
@@ -1397,6 +1476,7 @@ function focusTrack(i){
 function openAudio(folder){
   const lv = state.level || (META[state.subject].levels || [])[0] || {};
   const bag = (DATA.audio && DATA.audio[lv.id]) || {};
+  state.path = basePath().concat(["audio:" + folder]);
   AUD.level = lv.id || "";
   AUD.folder = folder;
   AUD.list = (bag[folder] || []).slice();

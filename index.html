@@ -810,15 +810,40 @@ const TTS = (() => {
       const p = String(lang).slice(0, 2).toLowerCase();
       const norm = v => String(v.lang || "").toLowerCase().replace("_", "-");
       const exact = vs.filter(v => norm(v).startsWith(p));
-      const hit = exact.find(v => v.localService) || exact[0];
-      if(hit) return hit;
+      // 本地 SAPI 语音（Huihui/Kangkang/Zira…）音量普遍很小；优先用“在线自然语音”（Neural/Natural），
+      // 它和听音频里的 mp3 音量接近。没网时自然语音会失败，看门狗会退回本地语音。
+      const score = v => {
+        const n = String(v.name || "");
+        const l = norm(v);
+        let s = 0;
+        if(/Natural|Neural/i.test(n)) s += 6;
+        if(!v.localService) s += 3;
+        if(p === "zh" && /Xiaoxiao|Xiaoyi|Yunxi|Yunjian|Xiaohan/i.test(n)) s += 3;
+        if(p === "en"){
+          if(l.indexOf("en-gb") === 0) s += 4;        // Power Up 是英音教材
+          else if(l.indexOf("en-us") === 0) s += 3;
+          if(/Sonia|Libby|Aria|Jenny|Emma|Ava|Michelle/i.test(n)) s += 2;
+          if(/Multilingual/i.test(n)) s -= 2;
+        }
+        return s;
+      };
+      const chosen = exact.slice().sort((a, b) => score(b) - score(a))[0];
+      if(chosen) return chosen;
       // 没有对应语种的声音：英文题退回中文声音（中文引擎读英文也行，总比没声音强）
       if(p === "en"){
         const zh = vs.filter(v => norm(v).startsWith("zh"));
-        const z = zh.find(v => v.localService) || zh[0];
+        const z = zh.slice().sort((a, b) => score(b) - score(a))[0];
         if(z) return z;
       }
-      return vs.find(v => v.localService) || vs[0] || null;
+      return vs.slice().sort((a, b) => score(b) - score(a))[0] || null;
+    }catch(e){ return null; }
+  }
+  function pickLocal(lang){
+    try{
+      const vs = window.speechSynthesis.getVoices() || [];
+      const p = String(lang || "zh").slice(0, 2).toLowerCase();
+      const norm = v => String(v.lang || "").toLowerCase().replace("_", "-");
+      return vs.find(v => v.localService && norm(v).startsWith(p)) || vs.find(v => norm(v).startsWith(p)) || null;
     }catch(e){ return null; }
   }
   function split(t, max){
@@ -869,7 +894,9 @@ const TTS = (() => {
           try{ u2 = new SpeechSynthesisUtterance(piece); }catch(e){ return; }
           try{
             u2.lang = u.lang; u2.rate = u.rate; u2.volume = 1;
-            if(v){ try{ u2.voice = v; }catch(e){} }
+            // 在线自然语音没开口（多半是没网/被墙）：这次换成本地语音，保证一定出声
+            const fb = (v && !v.localService) ? pickLocal(u.lang) : v;
+            if(fb){ try{ u2.voice = fb; }catch(e){} }
           }catch(e){}
           u2.onend = () => setTimeout(speakOne, 60);
           u2.onerror = () => setTimeout(speakOne, 60);
@@ -878,8 +905,18 @@ const TTS = (() => {
         }, 140);
       }, 1200);
     };
-    // 给引擎一点时间从 cancel 状态恢复（iOS/Android 都要）
-    setTimeout(speakOne, 90);
+    // 给引擎一点时间从 cancel 状态恢复（iOS/Android 都要）；同时等声音列表加载完（否则会退回系统默认小声音）
+    const start = () => {
+      const ss2 = window.speechSynthesis;
+      if(ss2 && (ss2.getVoices() || []).length) return speakOne();
+      let tries = 0;
+      const timer = setInterval(() => {
+        tries++;
+        const list2 = (window.speechSynthesis && window.speechSynthesis.getVoices()) || [];
+        if(list2.length || tries > 15){ clearInterval(timer); speakOne(); }
+      }, 100);
+    };
+    setTimeout(start, 90);
   }
   function seq(items){
     const list = (items || []).filter(x => x && String(x.text || "").trim());

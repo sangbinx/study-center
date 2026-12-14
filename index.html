@@ -305,7 +305,7 @@ button{font-family:inherit; cursor:pointer; border-radius:999px; font-size:15px;
 .modebtn.on{background:var(--accent); border-color:var(--accent); color:#fff}
 .modebtn.on:hover{color:#fff}
 
-/* 读题无声的提示条（无可用系统语音 / 连续朗读失败） */
+/* 读题无声的诊断提示（微信内置浏览器 / 无朗读引擎 / 手机音量） */
 .ttstip{margin-top:8px; padding:8px 12px; border-radius:10px; background:#fff6e5; border:1px solid #f0d9a8;
   color:#8a5a12; font-size:13px; line-height:1.5}
 body.tv .ttstip{font-size:15px}
@@ -351,7 +351,7 @@ body.tv .ttstip{font-size:15px}
     <div class="packs" id="levelList"></div>
     <div class="packs" id="packList"></div>
     <div class="opts">
-      <label><input type="checkbox" id="setVoice" checked> 读题（系统语音，部分手机不支持）</label>
+      <label><input type="checkbox" id="setVoice" checked> 读题（电脑朗读）</label>
       <label><input type="checkbox" id="setSfx" checked> 音效</label>
     </div>
     <p class="tip">点选项即判对错，答完立刻看讲解；每局结束给得分和正确答案。<br>键盘/遥控器：<b>方向键</b>移动光标，<b>OK / 回车</b>确认，<b>ESC / 返回</b>退回上一层；答题时还能按 <b>1/2/3</b> 或 <b>A/B/C</b> 直接选、<b>R</b> 再听一遍、<b>S</b> 跳过不会的，按 <b>回车</b>进下一题。</p>
@@ -790,31 +790,20 @@ function beep(kind){
   gain.gain.exponentialRampToValueAtTime(.0001, now + cfg.d);
   osc.start(now); osc.stop(now + cfg.d + .02);
 }
-/* ---------- 朗读：系统语音 + 手机防护（审核意见 B+C，2026-12-14）
-   1) cancel() 后等 ~90ms 再 speak（安卓同帧 cancel+speak 会丢声）；
-   2) 长文本按 54/78 字切块，逐段 onend 串联；
-   3) 每段 1.2s 看门狗：没开口就取消重试（四级兜底：选中音→本地同语种→不指定→中文音）；
-   4) 英文没有本地音时借本机中文音读英文；
-   5) 连续两句都读不出声 → 暂停自动朗读（点「读题」重试）；
-   6) voiceschanged 预加载语音列表，避免安卓首次 getVoices() 为空。 */
+/* ---------- 朗读：手机浏览器要更"耐心" ----------
+   手机上的坑（电脑上不会出现）：
+   1) cancel() 紧接着 speak() 同一个 tick，Android Chrome 会把这次朗读丢掉 → 变成完全没声；
+   2) 一段话太长（阅读题整段英文、长诗）时，部分引擎直接不读或读到一半卡住，之后所有朗读都哑掉；
+   3) 引擎偶发"卡在 speaking 状态"，再 speak 也不会响 → 需要看门狗：没开始就取消重试一次。 */
 const TTS = (() => {
   const punct = "。！？；，、,.;!?";
-  let token = 0, failStreak = 0, voices = [];
+  let token = 0;
+  let failStreak = 0;            // 连续“四级兜底都没出声”的次数（>=2 时暂停自动朗读）
   const resetFail = () => { failStreak = 0; };
   const isDead = () => failStreak >= 2;
-  const supported = () => ("speechSynthesis" in window) && typeof SpeechSynthesisUtterance === "function";
 
-  function loadVoices(){
-    try{ voices = (supported() && window.speechSynthesis.getVoices()) || []; }catch(e){ voices = []; }
-    return voices;
-  }
-  function initVoices(){
-    if(!supported()) return;
-    loadVoices();
-    const refresh = () => { loadVoices(); try{ refreshTtsTip(); }catch(e){} };
-    try{ window.speechSynthesis.addEventListener("voiceschanged", refresh); }catch(e){}
-    try{ window.speechSynthesis.onvoiceschanged = refresh; }catch(e){}
-  }
+  const supported = () => "speechSynthesis" in window && typeof SpeechSynthesisUtterance === "function";
+
   function clean(t){
     return String(t || "")
       .replace(/[_□]+/g, "，")
@@ -825,29 +814,60 @@ const TTS = (() => {
   }
   function pick(lang){
     try{
-      const vs = loadVoices();
+      const vs = window.speechSynthesis.getVoices() || [];
       if(!vs.length) return null;
-      const p = String(lang || "zh").slice(0, 2).toLowerCase();
+      const p = String(lang).slice(0, 2).toLowerCase();
       const norm = v => String(v.lang || "").toLowerCase().replace("_", "-");
       const exact = vs.filter(v => norm(v).startsWith(p));
-      const score = v => (v.localService ? 6 : -4);
-      const localExact = exact.filter(v => v.localService).sort((a, b) => score(b) - score(a));
+      // 默认回到“本地语音优先”（这是稳定能出声的一套）；“在线自然语音”只在设置里显式打开时才优先，
+      // 因为它依赖网络服务，手机上多半拿不到、点了会一直不开口（表现为没声音）。
+      const natural = !!settings.naturalVoice;
+      const score = v => {
+        const n = String(v.name || "");
+        const l = norm(v);
+        let s = 0;
+        if(natural){
+          if(/Natural|Neural/i.test(n)) s += 6;
+          if(!v.localService) s += 4;
+        }else{
+          if(v.localService) s += 6;
+          if(!v.localService) s -= 4;
+        }
+        if(p === "en"){
+          if(l.indexOf("en-gb") === 0) s += 1;   // Power Up 是英音教材，同分时优先英音
+          if(/Multilingual/i.test(n)) s -= 2;
+        }
+        return s;
+      };
+      const chosenExact = exact.slice().sort((a, b) => score(b) - score(a));
+      const localExact = chosenExact.filter(v => v.localService);
       if(localExact.length) return localExact[0];
-      // 英文没有本地音（安卓常见：英文只有在线音，国内连不上）→ 借本机中文音顶替
-      if(p === "en"){
-        const mobile = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || "");
+      // 手机上没有“英文本地语音”时（安卓常见：英文只有网络语音，国内连不上 = 没声音），
+      // 就借本机的中文语音来读英文（口音重一点，但一定出得了声）。
+      const mobile = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || "");
+      if(mobile && !natural){
         const localAny = vs.filter(v => v.localService);
         const zhLocal = localAny.filter(v => norm(v).startsWith("zh"));
-        if((mobile || !exact.length) && zhLocal.length) return zhLocal[0];
-        if(mobile && localAny.length) return localAny[0];
+        if(zhLocal.length) return zhLocal[0];
+        if(localAny.length) return localAny[0];
       }
-      const chosen = exact.slice().sort((a, b) => score(b) - score(a))[0];
+      const chosen = chosenExact[0];
       if(chosen) return chosen;
+      // 没有对应语种的声音：英文题退回中文声音（中文引擎读英文也行，总比没声音强）
       if(p === "en"){
-        const zh = vs.filter(v => norm(v).startsWith("zh")).sort((a, b) => score(b) - score(a));
-        if(zh.length) return zh[0];
+        const zh = vs.filter(v => norm(v).startsWith("zh"));
+        const z = zh.slice().sort((a, b) => score(b) - score(a))[0];
+        if(z) return z;
       }
       return vs.slice().sort((a, b) => score(b) - score(a))[0] || null;
+    }catch(e){ return null; }
+  }
+  function pickLocal(lang){
+    try{
+      const vs = window.speechSynthesis.getVoices() || [];
+      const p = String(lang || "zh").slice(0, 2).toLowerCase();
+      const norm = v => String(v.lang || "").toLowerCase().replace("_", "-");
+      return vs.find(v => v.localService && norm(v).startsWith(p)) || vs.find(v => norm(v).startsWith(p)) || null;
     }catch(e){ return null; }
   }
   function split(t, max){
@@ -861,49 +881,72 @@ const TTS = (() => {
     return out.filter(s => s.trim());
   }
   function say(text, lang, onDone){
-    const done = () => { if(onDone) try{ onDone(); }catch(e){} };
-    if(!settings.voice || !text) return done();
-    if(!supported()) return done();
-    if(failStreak >= 2) return done();
+    if(!settings.voice || !text) return;
+    if(!supported()) return;
+    if(failStreak >= 2){ if(onDone) try{ onDone(); }catch(e){} return; }   // 这台设备连续读不出声：先停止自动朗读，等用户点“读题”重试
     const body = clean(text);
-    if(!body) return done();
+    if(!body){ if(onDone) try{ onDone(); }catch(e){} return; }
     const my = ++token;
     const ss = window.speechSynthesis;
     const wasSpeaking = !!ss.speaking;
-    try{ ss.cancel(); }catch(e){}
+    try{ if(wasSpeaking) ss.cancel(); ss.resume && ss.resume(); }catch(e){}
     const isEn = /^en/i.test(lang || "");
     const list = split(body, isEn ? 78 : 54);
     const speakOne = () => {
       if(my !== token) return;
-      if(!list.length) return done();
+      if(!list.length){ if(onDone) try{ onDone(); }catch(e){} return; }
       const piece = list.shift();
+      let v = null;
       const baseLang = lang || "zh-CN";
-      const rate = isEn ? .92 : .95;
-      const v = pick(baseLang);
-      let state = "pending", attempt = 0, watchdog = 0;
-      const attempts = [
-        { voice: v, lang: (v && v.lang) || baseLang },
-        { voice: (function(){ const xs = loadVoices(); const p = baseLang.slice(0,2).toLowerCase(); return xs.find(x => x.localService && String(x.lang||"").toLowerCase().startsWith(p)) || null; })(), lang: baseLang },
-        { voice: null, lang: baseLang },
-        { voice: (loadVoices().find(x => String(x.lang||"").toLowerCase().startsWith("zh")) || null), lang: "zh-CN" }
-      ];
-      const next = () => { if(my !== token || state === "done") return; state = "done"; clearTimeout(watchdog); setTimeout(speakOne, 60); };
+      let rate = isEn ? .92 : .95;
+      try{ v = pick(baseLang); }catch(e){ v = null; }
+      /* 每一段话的“状态机”：pending（还没开口）→ speaking（已开口）→ done（说完）
+         只有 done 才推进下一段；cancel 触发的 onend 不会被当成“说完”，避免一段话被念两遍或跳段。 */
+      let state = "pending";
+      let attempt = 0;
+      const attempts = [];
+      attempts.push({ voice: v, lang: (v && v.lang) || baseLang, rate, vol: 1 });
+      attempts.push({ voice: pickLocal(baseLang), lang: baseLang, rate, vol: 1 });
+      attempts.push({ voice: null, lang: baseLang, rate, vol: 1 });
+      attempts.push({ voice: pickLocal("zh-CN"), lang: "zh-CN", rate: 1, vol: 1 });
+      let watchdogTimer = 0, stuckTimer = 0;
+
+      const clearTimers = () => { clearTimeout(watchdogTimer); clearTimeout(stuckTimer); };
+
+      const next = () => {
+        clearTimers();
+        if(my !== token) return;
+        if(state === "done") return;
+        state = "done";
+        setTimeout(speakOne, 60);
+      };
+
       const fire = () => {
         if(my !== token || state !== "pending") return;
         const a = attempts[attempt];
-        if(!a){ failStreak++; next(); return; }
+        if(!a){ next(); return; }
         let u;
-        try{ u = new SpeechSynthesisUtterance(piece); }catch(e){ failStreak++; next(); return; }
+        try{ u = new SpeechSynthesisUtterance(piece); }catch(e){ next(); return; }
         try{
-          if(a.voice) u.voice = a.voice;
-          u.lang = a.lang || baseLang; u.rate = rate; u.volume = 1;
+          u.lang = a.lang || baseLang;
+          u.rate = a.rate; u.volume = a.vol;
+          if(a.voice){ try{ u.voice = a.voice; }catch(e){} }
         }catch(e){}
-        u.onstart = () => { if(my === token && state === "pending"){ state = "speaking"; clearTimeout(watchdog); } };
+        u.onstart = () => {
+          if(my !== token || state !== "pending") return;
+          state = "speaking";
+          clearTimeout(watchdogTimer);
+          // 卡死保护：20 秒还没 end（有的引擎会卡住），强制收尾
+          clearTimeout(stuckTimer);
+          stuckTimer = setTimeout(() => { if(my === token && state === "speaking"){ try{ ss.cancel(); }catch(e){} next(); } }, 20000);
+        };
         u.onend = () => { if(my === token && state === "speaking") next(); };
-        u.onerror = () => { if(my === token){ try{ refreshTtsTip(); }catch(e){} if(state === "pending") retry(); } };
+        u.onerror = () => { if(my === token && state === "pending") retry(); };
         try{ ss.speak(u); }catch(e){ retry(); return; }
-        watchdog = setTimeout(() => { if(my === token && state === "pending") retry(); }, 1200);
+        // 1.2 秒还没开口 = 这次被丢弃，换下一级兜底（最多 4 级）
+        watchdogTimer = setTimeout(() => { if(my === token && state === "pending") retry(); }, 1200);
       };
+
       const retry = () => {
         if(my !== token || state !== "pending") return;
         attempt++;
@@ -911,36 +954,55 @@ const TTS = (() => {
         try{ ss.cancel(); }catch(e){}
         setTimeout(fire, 140);
       };
+
       fire();
     };
-    // cancel 后 ~90ms 再开口（安卓同帧 cancel+speak 会丢声）
-    setTimeout(speakOne, wasSpeaking ? 140 : 90);
+    // 没在朗读时“同步”开口：手机浏览器要求第一句朗读在用户手势里发生，
+    // 任何 setTimeout 都可能让手势失效导致静音；正在朗读时才延迟 90ms 等引擎从 cancel 恢复。
+    const start = () => {
+      const ss2 = window.speechSynthesis;
+      if(ss2 && (ss2.getVoices() || []).length) return speakOne();
+      let tries = 0;
+      const timer = setInterval(() => {
+        tries++;
+        const list2 = (window.speechSynthesis && window.speechSynthesis.getVoices()) || [];
+        if(list2.length || tries > 15){ clearInterval(timer); speakOne(); }
+      }, 100);
+    };
+    // 没在朗读时直接开口（保留用户手势上下文，iOS/安卓更可靠）；正在朗读才等 90ms 让引擎从 cancel 恢复
+    // 关键：刚开始读（引擎空闲）时直接同步调用，保住用户手势；正在读才等 90ms
+    if(wasSpeaking) setTimeout(start, 90); else start();
   }
   function seq(items){
     const list = (items || []).filter(x => x && String(x.text || "").trim());
     if(!list.length) return;
-    let i = 0;
-    const step = () => { if(i >= list.length) return; const p = list[i++]; say(p.text, p.lang || "", step); };
-    step();
+    const step = i => {
+      if(i >= list.length) return;
+      say(list[i].text, list[i].lang || "", () => step(i + 1));
+    };
+    step(0);
   }
-  const canSpeak = () => supported() && loadVoices().length > 0 && !isDead();
-  return { say, seq, supported, canSpeak, voices: loadVoices, isDead, resetFail, initVoices };
+  return { say, supported, seq, resetFail, isDead };
 })();
-try{ TTS.initVoices(); }catch(e){}
 
 function speak(text, lang){
   try{ TTS.say(text, lang); }catch(e){}
 }
-function speakPlan(list){
-  try{ TTS.seq(list); }catch(e){}
-  return;
-}
 
-/* 读题提示：无语音引擎 / 连续失败时提示原因 */
+/* 读题出声的条件诊断：微信内置浏览器、设备没有朗读引擎，都会让“读题”没声 */
+const TTS_ENV = (() => {
+  const ua = navigator.userAgent || "";
+  const wechat = /MicroMessenger/i.test(ua);
+  const ios = /iPad|iPhone|iPod/i.test(ua);
+  const android = /Android/i.test(ua);
+  return { wechat, ios, android, mobile: wechat || ios || android };
+})();
 function ttsTipText(){
-  if(!TTS.supported()) return "这台设备的浏览器不支持朗读，题目会用文字显示。";
-  if(!TTS.voices().length) return "这台设备没有可用的系统朗读语音（可在「设置 → 文字转语音」里启用引擎、安装语音包）；题目已显示为文字。";
-  if(TTS.isDead()) return "朗读连续没出声，已暂停自动读题；点上面的「🔊 读题」可以再试一次。";
+  if(!TTS.supported()) return "这台设备的浏览器不支持朗读，读题没有声音（文字都在屏幕上，可以点「听音频」）。";
+  if(TTS.isDead && TTS.isDead()) return "这台设备的朗读连续没出声，已暂停自动读题；点上面的「🔊 读题」可以再试一次（仍无声就是设备没装语音引擎）。";
+  if(TTS_ENV.wechat) return "现在是在微信里打开的 —— 微信内置浏览器常把朗读静音。点右上角「⋯」→「在浏览器打开」，或换 Safari / Chrome 打开，读题就正常了。";
+  if(!((window.speechSynthesis.getVoices() || []).length)) return "这台设备没装朗读引擎（TTS），读题没有声音；可以先看文字，或用「听音频」听课文录音。";
+  if(TTS_ENV.mobile) return "如果读题声音很小：手机侧边音量键要调到“媒体音量”，另外部分安卓机需要把「设置 → 无障碍 → 文字转语音」的输出音量调大。";
   return "";
 }
 function refreshTtsTip(){
@@ -987,7 +1049,7 @@ function speechPlan(q){
 function playPlan(){
   const plan = state.plan || [];
   if(!plan.length) return;
-  try{ speakPlan(plan); }catch(e){}
+  try{ TTS.seq(plan); }catch(e){}
 }
 
 /* ================= 抽题：牌堆轮转 ================= */
@@ -1323,15 +1385,15 @@ function renderQ(){
   $("#qBar").style.width = (((state.idx + 1) / state.round.length) * 100) + "%";
   $("#qScore").textContent = state.score;
   $("#qTag").textContent = q.tag;
-  // 听句类题目靠语音出题：没有读题、或设备没有可用语音时，必须把英文显示出来
-  const ttsOk = TTS.canSpeak();
+  // 听句类题目靠语音出题：没有读题、或设备根本不支持语音时，必须把英文显示出来
+  const ttsOk = (typeof TTS.supported === "function") ? TTS.supported() : true;
   const showTts = !!(q.tts && (!settings.voice || !ttsOk));
   const shownPrompt = showTts ? (q.prompt + "\n\n" + q.tts) : q.prompt;
   $("#qText").textContent = shownPrompt;
   $("#qText").classList.toggle("long", (shownPrompt || "").length > 110);
   try{ refreshTtsTip(); }catch(e){}
   const hint = $("#qHint");
-  if(hint){ hint.textContent = showTts ? (settings.voice ? "这台设备没有可用的系统朗读语音，题目已改用文字显示" : "读题已关闭，题目已改成文字显示") : ""; hint.classList.toggle("hidden", !showTts); }
+  if(hint){ hint.textContent = showTts ? (ttsOk ? "读题已关闭，题目已改成文字显示" : "这台设备不支持语音朗读，题目已改成文字显示") : ""; hint.classList.toggle("hidden", !showTts); }
   $("#qOptions").innerHTML = opts.map((o, i) =>
     `<button class="opt" data-i="${i}"><span class="lab">${"ABC"[i]}</span><span class="t">${esc(o.text)}</span></button>`).join("");
   const maxOptLen = Math.max.apply(null, opts.map(o => String(o.text).length));

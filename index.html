@@ -979,7 +979,7 @@ function refreshTtsTip(){
 /* ====== 预生成朗读音频（R2 · iGTTS/Gemini 语音）====== */
 const AUDIO_TTS_BASE = "https://audio.bingxue2026.com/TTS/";
 const AUDIO_TTS_ID = "edge-zh-CN-XiaoxiaoNeural";
-const AUDIO_TTS_READY = { astro: true };   // 目前只给“天文整包”预生成了录音
+const AUDIO_TTS_READY = { yuwen: true, english: true, astro: true, geo: true };   // 四科都已预生成录音（edge-tts）
 function speechClean(t){
   return String(t || "")
     .replace(/[_□]+/g, "，")

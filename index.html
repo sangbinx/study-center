@@ -904,45 +904,32 @@ const TTS = (() => {
         else if(lang){ u.lang = lang; }
       }catch(e){ setTimeout(speakOne, 40); return; }
       let started = false;
-      let attempt = 0;
-      const attempts = [
-        { voice: v, lang: u.lang, rate: u.rate, vol: 1 },              // ① 选中的语音
-        { voice: pickLocal(lang), lang: lang || u.lang, rate: u.rate, vol: 1 },  // ② 本地同语种
-        { voice: null, lang: lang || u.lang, rate: u.rate, vol: 1 },   // ③ 什么都不指定，交给系统
-        { voice: pickLocal("zh-CN"), lang: "zh-CN", rate: 1, vol: 1 }  // ④ 中文语音兜底（念英文也出声）
-      ];
-      const armWatchdog = ms => {
-        setTimeout(() => {
-          if(my !== token || started) return;
-          attempt++;
-          if(attempt >= attempts.length){ setTimeout(speakOne, 60); return; }
-          try{ ss.cancel(); }catch(e){}
-          const a = attempts[attempt];
-          setTimeout(() => {
-            if(my !== token || started) return;
-            let u2;
-            try{ u2 = new SpeechSynthesisUtterance(piece); }catch(e){ return; }
-            try{
-              if(a.lang) u2.lang = a.lang;
-              u2.rate = a.rate; u2.volume = a.vol;
-              if(a.voice){ try{ u2.voice = a.voice; }catch(e){} }
-            }catch(e){}
-            u2.onstart = () => { started = true; };
-            u2.onend = () => setTimeout(speakOne, 60);
-            u2.onerror = () => setTimeout(speakOne, 60);
-            try{ ss.speak(u2); }catch(e){ return; }
-            armWatchdog(ms + 400);
-          }, 140);
-        }, ms);
-      };
       u.onstart = () => { started = true; };
       u.onend = () => setTimeout(speakOne, 60);
       u.onerror = () => setTimeout(speakOne, 60);
       try{ ss.speak(u); }catch(e){ return; }
-      armWatchdog(1200);
+      // 看门狗：1.2 秒还没开口 = 这次被丢了，取消后重来一遍（只重试一次，然后跳到下一句）
+      setTimeout(() => {
+        if(my !== token || started) return;
+        try{ ss.cancel(); }catch(e){}
+        setTimeout(() => {
+          if(my !== token || started) return;
+          let u2;
+          try{ u2 = new SpeechSynthesisUtterance(piece); }catch(e){ return; }
+          try{
+            u2.lang = u.lang; u2.rate = u.rate; u2.volume = 1;
+            // 在线自然语音没开口（多半是没网/被墙）：这次换成本地语音，保证一定出声
+            const fb = (v && !v.localService) ? pickLocal(u.lang) : v;
+            if(fb){ try{ u2.voice = fb; }catch(e){} }
+          }catch(e){}
+          u2.onend = () => setTimeout(speakOne, 60);
+          u2.onerror = () => setTimeout(speakOne, 60);
+          try{ ss.speak(u2); }catch(e){}
+          setTimeout(() => { if(my === token) setTimeout(speakOne, 60); }, 2600);
+        }, 140);
+      }, 1200);
     };
-    // 没在朗读时“同步”开口：手机浏览器要求第一句朗读在用户手势里发生，
-    // 任何 setTimeout 都可能让手势失效导致静音；正在朗读时才延迟 90ms 等引擎从 cancel 恢复。
+    // 给引擎一点时间从 cancel 状态恢复（iOS/Android 都要）；同时等声音列表加载完（否则会退回系统默认小声音）
     const start = () => {
       const ss2 = window.speechSynthesis;
       if(ss2 && (ss2.getVoices() || []).length) return speakOne();
@@ -954,8 +941,7 @@ const TTS = (() => {
       }, 100);
     };
     // 没在朗读时直接开口（保留用户手势上下文，iOS/安卓更可靠）；正在朗读才等 90ms 让引擎从 cancel 恢复
-    // 关键：刚开始读（引擎空闲）时直接同步调用，保住用户手势；正在读才等 90ms
-    if(wasSpeaking) setTimeout(start, 90); else start();
+    setTimeout(start, wasSpeaking ? 90 : 0);
   }
   function seq(items){
     const list = (items || []).filter(x => x && String(x.text || "").trim());
